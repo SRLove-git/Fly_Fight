@@ -1,0 +1,1 @@
+{seq},{time_ms},{x:.3},{y:.3},{z:.3},{speed:.2},{yaw:.2},{phase},{kind},{gps_valid}\r\n

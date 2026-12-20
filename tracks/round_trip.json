@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "操场往返 · 双向飞渡",
+  "nodes": [
+    { "kind": "Start", "x": 2, "y": 4, "length": 1 },
+    { "kind": "Bumps", "x": 14, "y": 4, "length": 7 },
+    { "kind": "Ramp", "x": 28, "y": 4, "length": 6 },
+    { "kind": "Grass", "x": 41, "y": 4, "length": 7 },
+    { "kind": "Glide", "x": 63, "y": 4, "length": 7 },
+    { "kind": "Landing", "x": 70, "y": 4, "length": 5 },
+    { "kind": "Waypoint", "x": 83, "y": 4, "length": 1 },
+    { "kind": "Cone", "x": 96, "y": 11, "length": 2 },
+    { "kind": "Cone", "x": 96, "y": 27, "length": 2 },
+    { "kind": "Waypoint", "x": 83, "y": 34, "length": 1 },
+    { "kind": "Glide", "x": 70, "y": 34, "length": 7 },
+    { "kind": "Landing", "x": 63, "y": 34, "length": 5 },
+    { "kind": "Waypoint", "x": 53, "y": 34, "length": 1 },
+    { "kind": "Cone", "x": 43, "y": 41, "length": 2 },
+    { "kind": "Cone", "x": 33, "y": 30, "length": 2 },
+    { "kind": "Cone", "x": 23, "y": 41, "length": 2 },
+    { "kind": "Cone", "x": 13, "y": 30, "length": 2 },
+    { "kind": "Finish", "x": 2, "y": 35, "length": 1 }
+  ]
+}
