@@ -4,3 +4,4 @@
 /.vscode/
 /local/
 *.fflog.json
+*.blend[0-9]*

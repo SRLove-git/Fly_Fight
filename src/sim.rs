@@ -205,16 +205,35 @@ impl Route {
         [0, 1].map(|k| a[k] + t * (b[k] - a[k]))
     }
 
-    fn yaw(&self, distance: f32) -> f32 {
+    pub fn yaw(&self, distance: f32) -> f32 {
         // Look across multiple polyline samples to suppress rate spikes at joins.
         let a = self.at(distance - 0.25);
         let b = self.at(distance + 0.25);
         (b[1] - a[1]).atan2(b[0] - a[0]).to_degrees()
     }
 
-    fn end(&self, i: usize) -> f32 {
+    pub fn end(&self, i: usize) -> f32 {
         (self.marks[i] + self.nodes[i].length)
             .min(self.marks.get(i + 1).copied().unwrap_or(self.total()))
+    }
+
+    pub fn nodes(&self) -> &[Node] {
+        &self.nodes
+    }
+
+    /// Physical surface (not the aircraft height). The renderer and the
+    /// simulation use the same clipped interval and pitch at every point.
+    pub fn surface(&self, distance: f32) -> (f32, f32) {
+        let i = self
+            .marks
+            .partition_point(|&d| d <= distance)
+            .saturating_sub(1);
+        let start = self.marks[i];
+        let end = self.end(i);
+        if distance < start || distance >= end {
+            return (0., 0.);
+        }
+        profile(self.nodes[i].kind, distance - start, end - start)
     }
 }
 
@@ -375,7 +394,8 @@ impl Simulation {
             self.sample.z = 0.14 * d * (1.0 - t);
             self.sample.pitch = (0.14 * (1.0 - 2.0 * t)).atan().to_degrees();
         } else if s < end {
-            self.apply_profile(s - route.marks[i], end - route.marks[i]);
+            (self.sample.z, self.sample.pitch) =
+                profile(self.sample.kind, s - route.marks[i], end - route.marks[i]);
         }
     }
 
@@ -415,22 +435,23 @@ impl Simulation {
             self.outcome_ms = 500;
         }
     }
+}
 
-    fn apply_profile(&mut self, d: f32, length: f32) {
-        let (cycles, height) = match self.sample.kind {
-            Kind::Ramp => (1.0, (length / 12.0).min(0.6)),
-            Kind::Bumps => {
-                let n = (length / 0.8).round().max(1.0);
-                (n, (length / n * 0.04).min(0.025))
-            }
-            _ => return,
-        };
-        let wave = TAU * cycles * d / length;
-        self.sample.z = height * 0.5 * (1.0 - wave.cos());
-        self.sample.pitch = (height * PI * cycles / length * wave.sin())
-            .atan()
-            .to_degrees();
-    }
+fn profile(kind: Kind, d: f32, length: f32) -> (f32, f32) {
+    let (cycles, height) = match kind {
+        Kind::Ramp => (1.0, (length / 12.0).min(0.6)),
+        Kind::Bumps => {
+            let n = (length / 0.8).round().max(1.0);
+            (n, (length / n * 0.04).min(0.025))
+        }
+        _ => return (0., 0.),
+    };
+    let wave = TAU * cycles * d / length;
+    let z = height * 0.5 * (1.0 - wave.cos());
+    let pitch = (height * PI * cycles / length * wave.sin())
+        .atan()
+        .to_degrees();
+    (z, pitch)
 }
 
 #[cfg(test)]

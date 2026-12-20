@@ -55,6 +55,8 @@ impl Link {
 
 pub enum Command {
     Reset(Arc<Route>),
+    /// A local, precomputed preview. Never change the clock under a connected board.
+    Locate(Arc<Route>, Simulation),
     Run(bool),
     Step,
     Controls(f32, bool),
@@ -225,6 +227,13 @@ impl Engine {
             }
             // The receiver-only boundary is enforced here AND in send().
             _ if self.view.mode == Mode::Field => {}
+            Command::Locate(route, sim) => {
+                if self.link.is_none() && Arc::ptr_eq(&self.route, &route) {
+                    self.view.running = false;
+                    self.view.history.clear();
+                    self.sim = sim;
+                }
+            }
             Command::Run(run) => {
                 if run && self.sim.sample.phase == Phase::Finished {
                     self.reset();

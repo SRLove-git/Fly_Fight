@@ -1,19 +1,34 @@
 # Fly Fight · 凌空飞渡仿真器
 
-用 Rust 编写的赛道编辑器与 AURIX TC 固件联调工具，面向第 22 届大学生智能车竞赛凌空飞渡组。可以把仿真状态发给单片机，查看它在每个赛道节点做出的决策，也可以只接收实车数据，赛后逐帧复盘。
+面向第 22 届大学生智能车竞赛凌空飞渡组的 Rust 桌面工具。用 2D 编辑赛道，在 3D 里观察车辆与车载画面，把状态发给 AURIX TC 单片机，按节点对照固件决策。实机监看模式可以记录上报数据并逐帧复盘。
 
-[下载 Windows x64](https://github.com/SRLove-git/Fly_Fight/releases/latest) · [单片机回传与接收模板](docs/feedback.md) · [仿真发送与 TC264 接入](docs/protocol.md) · [运动模型](docs/simulation.md) · [工程规范](CONTRIBUTING.md)
+[下载 Windows x64](https://github.com/SRLove-git/Fly_Fight/releases/latest) · [观看 26 秒双视角演示](https://github.com/SRLove-git/Fly_Fight/releases/download/v0.3.0/Fly-Fight-v0.3.0-preview.mp4) · [3D、Blender 与车载视觉](docs/vision.md) · [TC264 输入](docs/protocol.md) · [板端回传](docs/feedback.md) · [运动模型](docs/simulation.md) · [工程规范](CONTRIBUTING.md)
 
-![实机监看与决策回放，截图为内置合成数据](docs/field.png)
+![飞渡仿真，左上角同步显示车载镜头](docs/scene.png)
 
-## 先用示例查看一次起飞
+## 快速上手
 
-解压 Windows 发布包，运行 `fly-fight.exe`。程序使用系统中文字体和 OpenGL，不会自动连接串口。
+解压 Windows x64 发布包，运行 `fly-fight.exe`。程序默认打开 2D 视图，不会自动连接串口。系统需有中文字体和可用的图形驱动。默认使用 wgpu，旧电脑可运行 `.\fly-fight.exe --opengl` 使用 2D 和串口功能。
+
+1. 保持默认赛道和 10 m/s 目标速度，点 **3D → 开始仿真**，用空格暂停。串口未连接时，可直接点击左侧 **05 滑翔区** 到达入口，单步前进 10 ms。
+2. 点击 **跟车、环视、全景、车载** 切换观察方式。拖动外部视角可旋转和平移。按 **2D** 返回编辑器，改完路线再切回 3D。
+3. 在 **场景设置 → 车模与赛道** 调整 R1 近似车模，或导入自己的 `.glb`、`.blend`。内置车模和 GLB 无需安装 Blender。直接转换可信的 `.blend` 需本机 Blender。
+4. 在 **场景设置 → 摄像头** 调整安装位和视场，切换彩色、灰度或二值化。点击车载图像取样，或导出 PNG、RAW 和 C 数组。可读取 [188×120 灰度预设](templates/camera-gray.json)。批量导出用 `capture.exe`。
+
+![飞渡段的摄像头模拟与跟车小窗](docs/camera.png)
+
+默认车模根据[逐飞产品页](https://www.seekfree.cn/products)的公开外观和[公开 R 型尺寸](https://www.bds-tech.com/news/165.html)独立制作。车长 375 mm、轴距 220 mm、轮距 178 mm 为建模初值。R1 实车尺寸、摄像头位置和动态参数待标定。可直接修改 [Blender 工程](models/r1.blend)，也可使用 [GLB 模型](models/r1.glb)。
+
+## 不接开发板查看一次起飞决策
 
 1. 点击 **实机监看 → 示例回放**。内置的 1,237 帧数据由 [C 示例程序](examples/board_reply.c) 合成，包含两次飞渡和一段定位失效，未连接硬件也能试用。
 2. 打开 **决策记录**，选择 **05 滑翔区** 和 **05 起飞**，点击对应记录。右侧显示当时的决策、原因、速度、姿态、油门、转向、制动和襟翼。切到 **每一帧** 可以查看连续控制量。
 3. 选择全部节点与 **10 故障保护**，查看板端时间 17.10 s 附近的位置失效。轨迹在无效区间断开。左侧时间来自板端时钟，底部进度从第一帧开始计时。
 4. 拖动进度条或以 0.25× 到 4× 播放。**退出回放** 后可以连接实车。切换模式会停止仿真并断开串口，两种模式各自保留历史记录。
+
+在 **实机监看** 中切换到 3D，可用板端位置与姿态重建车辆。没有有效位置或航向时隐藏车模和镜头，其他上报字段仍可查看。实机下的车载视角是参考场景的合成图像。
+
+![实机监看与决策回放，截图为内置合成数据](docs/field-3d.png)
 
 ![按节点和动作筛选决策记录](docs/decisions.png)
 
@@ -59,9 +74,11 @@ $D,12,240,4,6,2,5,10.2,-3.5,75
 | `ff_feedback_text` | [默认 ASCII 模板](templates/feedback.txt)，整数定点，带 CRC16 |
 | `ff_feedback_minimal` | [简版 ASCII 模板](templates/feedback-minimal.txt)，适合初次接线测试 |
 
+![实机监看中的轨迹和控制量](docs/field.png)
+
 ![实机接收模板与校验工具](docs/serial.png)
 
-## 编辑赛道和运行仿真
+## 2D 编辑赛道和运行仿真
 
 默认载入 228.35 m 的双向飞渡路线。以 10 m/s 运行，飞渡应成功 2 次。复位后改为 6 m/s，飞渡应失败 2 次。**赛道** 菜单还提供地面绕行和空白赛道。
 
@@ -83,11 +100,18 @@ $D,12,240,4,6,2,5,10.2,-3.5,75
 .\board_reply.exe pass.bin replies.bin replies.txt field
 ```
 
+用 `capture.exe` 获取同一次仿真在 8,320 ms 的灰度图，或生成按时间对齐的完整序列。参数和 C99 读图示例见[使用说明](docs/vision.md)。
+
+```powershell
+.\capture.exe tracks/round_trip.json gray --start-ms 8320 --profile templates/camera-gray.json --raw --header
+.\capture.exe tracks/round_trip.json frames --step-ms 20 --frames 1300
+```
+
 源码构建需要 Rust stable 1.95 或更新版本、Cargo 和系统链接器。Windows 推荐 x64 MSVC 工具链。安装 GCC 后可用 PowerShell 运行 `./scripts/check-tc.ps1` 检查 Rust 与 C 逐帧互通。
 
 ```sh
 cargo run --locked --release
-cargo build --locked --release --bin fly-fight --example replay
+cargo build --locked --release --bin fly-fight --example replay --example capture
 cargo test --locked --all-targets
 cargo test --locked --no-default-features --lib
 ```
@@ -96,4 +120,4 @@ cargo test --locked --no-default-features --lib
 
 赛道元素参考卓晴发布的[第 22 届比赛规则第 7 组](https://blog.csdn.net/zhuoqingjoking97298/article/details/171017946)和[凌空飞渡分组答疑](https://blog.csdn.net/zhuoqingjoking97298/article/details/171081620)。内置路线、起飞阈值和滑翔参数用于开发测试，未按实车标定。两个方向的协议均由本项目定义，尚未在 TC 实物板卡上验证。
 
-仿真采用二维参考路线和简化高度模型，锥桶是路径参考点，绕行由路线几何决定。板端上报的控制量用于监看和复盘，当前不改变仿真车运动。暂未实现摄像头图像、卫星原始报文、碰撞、气动求解及官方计分。
+2D 和 3D 共用参考路线与简化高度模型。锥桶是路径参考点，绕行由路线几何决定。固件上报的控制量供监看与复盘，当前不改变仿真车运动。模拟图像供本地查看和算法测试，不通过现有状态串口传输。暂未实现实车视频接收、卫星原始报文、碰撞、气动求解及官方计分。

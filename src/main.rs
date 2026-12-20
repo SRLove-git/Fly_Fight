@@ -6,6 +6,7 @@ mod decision_ui;
 mod editor;
 mod map;
 mod review;
+mod scene_ui;
 use fly_fight::runtime;
 mod serial_ui;
 mod theme;
@@ -25,6 +26,11 @@ use std::{sync::Arc, time::Duration};
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
+        renderer: if std::env::args_os().any(|a| a == "--opengl") {
+            eframe::Renderer::Glow
+        } else {
+            eframe::Renderer::Wgpu
+        },
         viewport: ViewportBuilder::default()
             .with_inner_size([1360., 850.])
             .with_min_inner_size([1040., 650.]),
@@ -51,6 +57,7 @@ struct App {
     editor: Editor,
     runtime: Runtime,
     map: Map,
+    scene: scene_ui::SceneUi,
     serial: SerialUi,
     tab: Tab,
     review: Review,
@@ -72,6 +79,7 @@ impl App {
             editor,
             runtime,
             map,
+            scene: scene_ui::SceneUi::default(),
             serial: SerialUi::default(),
             tab: Tab::Track,
             review: Review::default(),
@@ -164,7 +172,7 @@ impl App {
             )
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
-                    let full = ui.available_width() > 1140.;
+                    let full = ui.available_width() > 1230.;
                     let (r, _) = ui.allocate_exact_size(vec2(36., 33.), Sense::hover());
                     let at = |x, y| r.min + vec2(x, y);
                     for (y, w, c) in [(2., 33., MINT), (13., 22., CYAN), (24., 11., MINT)] {
@@ -211,7 +219,39 @@ impl App {
                             self.runtime.command(Command::Switch(mode));
                         }
                     }
-                    ui.add_space(5.);
+                    ui.add_space(3.);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 3.;
+                        for (enabled, name) in [(false, "2D"), (true, "3D")] {
+                            let active = self.scene.enabled == enabled;
+                            if ui
+                                .add_sized(
+                                    [44., 32.],
+                                    Button::new(
+                                        RichText::new(name)
+                                            .color(if active { CYAN } else { DIM })
+                                            .strong(),
+                                    )
+                                    .fill(if active {
+                                        Color32::from_rgb(31, 60, 83)
+                                    } else {
+                                        CARD
+                                    }),
+                                )
+                                .clicked()
+                                && !active
+                            {
+                                self.scene.enabled = enabled;
+                                self.editor.tool = None;
+                                self.tab = if field && !enabled {
+                                    Tab::Board
+                                } else {
+                                    Tab::Track
+                                };
+                            }
+                        }
+                    });
+                    ui.add_space(3.);
                     if !offline && (!field || v.port.is_none()) {
                         ui.menu_button(if field { "参考赛道" } else { "赛道" }, |ui| {
                             if ui.button("打开 JSON").clicked() {
@@ -545,18 +585,32 @@ impl App {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     for (mode, title) in [
-                        (Tab::Track, "赛道属性"),
+                        (
+                            Tab::Track,
+                            if self.scene.enabled {
+                                "场景设置"
+                            } else {
+                                "赛道属性"
+                            },
+                        ),
                         (Tab::Board, "板端决策"),
                         (Tab::Serial, "串口调试"),
                     ] {
-                        if field && mode == Tab::Track {
+                        if field && !self.scene.enabled && mode == Tab::Track {
                             continue;
                         }
                         let active = self.tab == mode;
                         let text = RichText::new(title).color(if active { MINT } else { DIM });
                         if ui
                             .add_sized(
-                                [if field { 126. } else { 82. }, 34.],
+                                [
+                                    if field && !self.scene.enabled {
+                                        126.
+                                    } else {
+                                        82.
+                                    },
+                                    34.,
+                                ],
                                 Button::new(text).fill(if active {
                                     Color32::from_rgb(30, 67, 70)
                                 } else {
@@ -574,7 +628,7 @@ impl App {
                 });
                 ui.add_space(4.);
                 ScrollArea::vertical()
-                    .id_salt(("settings", self.tab))
+                    .id_salt(("settings", self.tab, self.scene.enabled))
                     .auto_shrink([false, false])
                     .show(ui, |ui| match self.tab {
                         Tab::Serial => self.serial.show(ui, &self.runtime, v, s.offline),
@@ -589,6 +643,10 @@ impl App {
                                 ui.separator();
                                 self.review.events(ui, s, self.editor.selected);
                             }
+                        }
+                        Tab::Track if self.scene.enabled => {
+                            self.scene
+                                .controls(ui, field, &mut self.speed, &mut self.gps);
                         }
                         Tab::Track => {
                             ui.add_enabled_ui(!v.running, |ui| self.node_panel(ui));
@@ -824,7 +882,9 @@ impl App {
                             self.editor.route.total(),
                             self.editor.track.nodes.len()
                         )));
-                        if let Some(pos) = self.map.cursor {
+                        if !self.scene.enabled
+                            && let Some(pos) = self.map.cursor
+                        {
                             ui.label(small(format!("    X  {:.2}     Y  {:.2} m", pos.x, pos.y)));
                         }
                     } else if s.offline {
@@ -878,7 +938,7 @@ impl App {
     }
 }
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let view = self.runtime.view();
         let prev = self.editor.route.clone();
@@ -904,7 +964,7 @@ impl eframe::App for App {
             {
                 self.save();
             }
-            if !view.running && view.mode == Mode::Bench {
+            if !self.scene.enabled && !view.running && view.mode == Mode::Bench {
                 if ctx.input(|i| i.key_pressed(Key::Delete)) {
                     self.editor.remove();
                 }
@@ -920,7 +980,24 @@ impl eframe::App for App {
 
         let s = self.review.screen(&view);
         self.status(ui, &view, &s);
-        if view.mode == Mode::Field {
+        if self.scene.enabled {
+            let route = self.review.selected_map(&mut self.editor).route.clone();
+            self.scene.prepare(frame, &route, &view, &s);
+            if view.mode == Mode::Field {
+                self.field_sidebar(ui, &view, &s);
+            } else if self.scene.sidebar(
+                ui,
+                &mut self.editor,
+                &view,
+                &self.runtime,
+                self.speed,
+                self.gps,
+            ) {
+                self.review.cursor = None;
+            }
+            self.inspector(ui, &view, &s);
+            self.scene.center(ui, &view, &s, &mut self.review);
+        } else if view.mode == Mode::Field {
             self.field_sidebar(ui, &view, &s);
             self.inspector(ui, &view, &s);
             self.field_center(ui, &s);
@@ -1038,12 +1115,26 @@ mod ui_tests {
                 std::thread::yield_now();
             }
         };
+        let initial = app.editor.route.clone();
+        click(&mut app, &mut frame, "3D");
+        assert!(app.scene.enabled);
+        click(&mut app, &mut frame, "车载");
+        assert!(app.scene.view == scene_ui::ViewMode::Sensor);
+        click(&mut app, &mut frame, "2D");
+        assert!(!app.scene.enabled);
+        assert!(Arc::ptr_eq(&app.editor.route, &initial));
         click(&mut app, &mut frame, "实机监看");
         wait(&app, Mode::Field);
         assert_eq!(app.tab, Tab::Board);
         click(&mut app, &mut frame, "示例回放");
         assert!(app.review.player.is_some());
         click(&mut app, &mut frame, "暂停");
+        assert!(!app.review.player.as_ref().unwrap().playing);
+        click(&mut app, &mut frame, "3D");
+        assert!(app.scene.enabled);
+        assert_eq!(app.tab, Tab::Track);
+        click(&mut app, &mut frame, "2D");
+        assert_eq!(app.tab, Tab::Board);
         assert!(!app.review.player.as_ref().unwrap().playing);
         click(&mut app, &mut frame, "决策记录");
         assert!(app.review.table);

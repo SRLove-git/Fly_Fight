@@ -4,6 +4,10 @@ $PSNativeCommandUseErrorActionPreference = $true
 $work = Join-Path 'target' ([guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work -Force | Out-Null
 $flags = @('-std=c99', '-Wall', '-Wextra', '-Werror', '-Wconversion', '-pedantic', '-O2')
+gcc @flags -Isamples/camera examples/camera_probe.c -o "$work/camera_probe.exe"
+if ($LASTEXITCODE) { throw 'Failed to compile the C camera fixture' }
+& "$work/camera_probe.exe" samples/camera/frame_000000_8320ms.raw
+if ($LASTEXITCODE) { throw 'RAW image and C camera array differ' }
 gcc @flags firmware/tc/ff_tc.c firmware/tc/test_ff_tc.c -o "$work/test_ff_tc.exe"
 if ($LASTEXITCODE) { throw 'Failed to compile TC test' }
 & "$work/test_ff_tc.exe"

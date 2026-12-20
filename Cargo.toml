@@ -1,21 +1,36 @@
 [package]
 name = "fly-fight"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
-description = "凌空飞渡赛道编辑、TC 双向串口联调与实机监测工具"
+description = "凌空飞渡 2D/3D 仿真、车载视觉模拟、TC 串口联调与实机监测工具"
 
 [features]
 default = ["desktop"]
-desktop = ["dep:eframe", "dep:rfd"]
+desktop = ["dep:eframe", "dep:rfd", "vision"]
+vision = [
+  "dep:bytemuck", "dep:glam", "dep:gltf", "dep:image",
+  "dep:pollster", "dep:tempfile", "dep:wgpu"
+]
 
 [[bin]]
 name = "fly-fight"
 path = "src/main.rs"
 required-features = ["desktop"]
 
+[[example]]
+name = "capture"
+required-features = ["vision"]
+
 [dependencies]
-eframe = { version = "0.37", optional = true, default-features = false, features = ["glow", "default_fonts", "clipboard", "x11", "wayland"] }
+eframe = { version = "0.37", optional = true, default-features = false, features = ["wgpu", "glow", "default_fonts", "clipboard", "x11", "wayland"] }
+bytemuck = { version = "1.25", optional = true, features = ["derive"] }
+glam = { version = "0.30", optional = true }
+gltf = { version = "1.4", optional = true, default-features = false, features = ["utils", "names"] }
+image = { version = "0.25", optional = true, default-features = false, features = ["png", "jpeg"] }
+pollster = { version = "1.0", optional = true }
+tempfile = { version = "3", optional = true }
+wgpu = { version = "30.0", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serialport = { version = "4.8", default-features = false }

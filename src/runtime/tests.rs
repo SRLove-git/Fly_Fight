@@ -72,6 +72,37 @@ fn wait_for(rt: &Runtime, condition: impl Fn(&View) -> bool) {
 }
 
 #[test]
+fn locate_is_local_and_never_sends_or_changes_a_connected_clock() {
+    let mut e = engine();
+    let mut target = Simulation::new(&e.route);
+    for _ in 0..800 {
+        target.step(&e.route, 10., true);
+    }
+    let locate = |e: &mut Engine| {
+        e.handle(Command::Locate(e.route.clone(), target.clone()))
+            .unwrap()
+    };
+    e.view.running = true;
+    locate(&mut e);
+    assert_eq!(e.sim.sample, target.sample);
+    assert!(!e.view.running);
+    e.reset();
+    let old_route = e.route.clone();
+    e.handle(Command::Reset(Arc::new((*old_route).clone())))
+        .unwrap();
+    e.handle(Command::Locate(old_route, target.clone()))
+        .unwrap();
+    assert_eq!(e.sim.sample.time_ms, 0);
+    for mode in [Mode::Bench, Mode::Field] {
+        let (mut e, c) = connected(mode);
+        locate(&mut e);
+        assert_eq!(e.sim.sample.time_ms, 0);
+        assert!(c.sent().is_empty());
+        assert!(e.link.is_some());
+    }
+}
+
+#[test]
 fn partial_writes_frequency_reset_and_disconnect() {
     let (mut e, c) = connected(Mode::Bench);
     let mut invalid = link(Mode::Bench);

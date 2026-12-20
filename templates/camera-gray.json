@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "alignment": {
+    "front": 0,
+    "length": 0.375,
+    "lift": 0,
+    "show_kit": true,
+    "wheelbase_adjust": 0,
+    "track_adjust": 0
+  },
+  "camera": {
+    "mount": {
+      "forward": 0.1621,
+      "left": 0,
+      "height": 0.1463,
+      "yaw_deg": 0,
+      "down_deg": 12,
+      "roll_deg": 0,
+      "horizontal_fov": 90
+    },
+    "resolution": [
+      188,
+      120
+    ],
+    "color": "Gray",
+    "threshold": 128,
+    "exposure_ev": 0,
+    "distortion": 0,
+    "noise": 0,
+    "show_body": true
+  },
+  "lane_width": 1.8,
+  "guide_line": false
+}

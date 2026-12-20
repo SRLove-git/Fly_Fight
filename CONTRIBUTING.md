@@ -12,6 +12,9 @@
 | `src/monitor.rs`、`src/recording.rs` | 关联实际发送的输入与板端回传、检测变化、限长存储和回放 |
 | `src/runtime.rs` | 工作线程独占时钟与双向串口，后台收取上报，强制实机模式禁止发送 |
 | `src/review.rs`、`src/decision_ui.rs` | 记录检索、锁定快照、历史播放与控制量展示 |
+| `src/vision/` | 车身坐标与镜头、GLB 和 Blender 转换、道路网格、wgpu 场景和传感器着色器 |
+| `src/scene_ui/` | 3D 观察、异步导入、参数配置、镜头取样和图像导出 |
+| `models/` | 内置车模、可编辑工程和生成脚本 |
 | `src/editor.rs`、`src/map.rs` | 有效赛道、历史记录、坐标变换和画布交互 |
 | `src/main.rs`、`theme.rs`、`dashboard.rs`、`serial_ui.rs` | 原生界面、布局、曲线与连接控件 |
 | `firmware/tc` | 可移植 C 接收器和三种回传编码器。参阅[输入协议](docs/protocol.md)和[上报协议](docs/feedback.md) |
@@ -24,6 +27,7 @@
 - 仿真变化同时覆盖成功和失败路径。禁止依赖帧率、系统时间或随机波动改变固定步长计算。修改默认赛道时同步核对离线回放的预期结果。
 - 设备断开、校验错误和发送超载需要可见提示或可读取计数。通信代码避免跨线程共享可变串口句柄，固件中断内避免阻塞。硬件调试记录注明板型、工具链、引脚和实测结果。
 - 板端决策按实际回显序号和时间匹配，保留未匹配记录。实机监看必须保持串口零写入。缺失的遥测不可用仿真值代填。大文件读写和界面渲染期间避免持有记录锁。
+- 界面与批量采集共用相同的渲染器、镜头配置和路面高度函数。新增车模时记录来源、单位、朝向、轮心和相机命名。改动成像流程要验证非 256 字节对齐的行宽、灰度、二值和 C 数组。离线定位只在未连接的仿真模式生效。
 - 不提交设备标识、访问凭据、私有工程、构建目录及本地采集日志。个人回放文件可放在忽略的 `local/` 目录。
 
 ## 提交前验证
@@ -36,7 +40,15 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --all-targets
 cargo test --locked --no-default-features --lib
 ./scripts/check-tc.ps1
-cargo build --locked --release --bin fly-fight --example replay
+cargo build --locked --release --bin fly-fight --example replay --example capture
+```
+
+以下测试需要可用的 wgpu 后端和 Blender。前两条分别渲染实际画面、从 `.blend` 重新导入并核对镜头和几何。第三条在无桌面特性时验证采集模块。CI 使用 Linux Mesa 运行镜头测试，Windows 的 TC 脚本同时核对固定 RAW 样本和 C 头文件。
+
+```powershell
+cargo test --locked --release --test camera -- --include-ignored
+cargo test --locked --release --lib blender_round_trip -- --ignored
+cargo test --locked --no-default-features --features vision --test camera -- --include-ignored
 ```
 
 Linux 下无界面库测试还会通过成对的伪终端检查实际串口读写路径。内置 `samples/demo.bin` 由 `board_reply` 在 `field` 模式下对默认双向飞渡路线的 10 m/s 输入生成。若有意修改示例，重新生成并核对校验结果、两次飞渡与定位失效段。

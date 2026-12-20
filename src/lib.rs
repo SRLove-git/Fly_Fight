@@ -5,6 +5,8 @@ pub mod protocol;
 pub mod recording;
 pub mod runtime;
 pub mod sim;
+#[cfg(feature = "vision")]
+pub mod vision;
 
 pub const ROUND_TRIP: &str = include_str!("../tracks/round_trip.json");
 pub const DETOUR: &str = include_str!("../tracks/detour.json");

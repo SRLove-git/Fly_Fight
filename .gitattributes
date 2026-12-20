@@ -2,3 +2,6 @@
 *.png binary
 *.bin binary
 *.zip binary
+*.blend binary
+*.glb binary
+*.raw binary
