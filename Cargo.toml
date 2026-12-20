@@ -1,16 +1,25 @@
 [package]
 name = "fly-fight"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
-description = "凌空飞渡赛道编辑、运动仿真与 TC 串口联调工具"
+description = "凌空飞渡赛道编辑、TC 双向串口联调与实机监测工具"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:eframe", "dep:rfd"]
+
+[[bin]]
+name = "fly-fight"
+path = "src/main.rs"
+required-features = ["desktop"]
 
 [dependencies]
-eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "clipboard", "x11", "wayland"] }
+eframe = { version = "0.37", optional = true, default-features = false, features = ["glow", "default_fonts", "clipboard", "x11", "wayland"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serialport = { version = "4.8", default-features = false }
-rfd = "0.15"
+rfd = { version = "0.15", optional = true }
 
 [profile.release]
 strip = true

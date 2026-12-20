@@ -25,7 +25,7 @@ static int32_t read_i32(const uint8_t *p)
     return u <= INT32_MAX ? (int32_t)u : -1 - (int32_t)(UINT32_MAX - u);
 }
 
-static uint16_t crc16(const uint8_t *p, size_t n)
+uint16_t ff_tc_crc16(const uint8_t *p, size_t n)
 {
     uint16_t crc = 0xffffu;
     while (n-- != 0u) {
@@ -41,7 +41,7 @@ static uint16_t crc16(const uint8_t *p, size_t n)
 static bool decode(const uint8_t *p, ff_tc_sample_t *out)
 {
     if (p[46] > FF_KIND_FINISH || p[47] > FF_PHASE_FINISHED ||
-        p[48] > 1u || p[49] != 0u || crc16(p, 50) != read_u16(p + 50)) {
+        p[48] > 1u || p[49] != 0u || ff_tc_crc16(p, 50) != read_u16(p + 50)) {
         return false;
     }
     out->seq = read_u16(p + 4);

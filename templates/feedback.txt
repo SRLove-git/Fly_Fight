@@ -1,0 +1,1 @@
+$TC,{seq},{time_ms},{has_ref},{echo_seq},{echo_ms},{index},{kind},{phase},{decision},{reason},{position_valid},{x_mm},{y_mm},{z_mm},{speed_mm_s},{yaw_cdeg},{pitch_cdeg},{roll_cdeg},{steer_cdeg},{throttle_pm},{brake_pm},{flap_cdeg},{battery_mv},{gps_valid},{failsafe}*{crc16}\r\n

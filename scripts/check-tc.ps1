@@ -18,3 +18,21 @@ foreach ($speed in 10, 6) {
     & "$work/check_stream.exe" $file $expected
     if ($LASTEXITCODE) { throw 'Stream test failed' }
 }
+gcc @flags firmware/tc/ff_tc.c firmware/tc/ff_feedback.c tests/test_feedback.c -o "$work/test_feedback.exe"
+if ($LASTEXITCODE) { throw 'Failed to compile feedback test' }
+& "$work/test_feedback.exe"
+if ($LASTEXITCODE) { throw 'Feedback test failed' }
+gcc @flags firmware/tc/ff_tc.c firmware/tc/ff_feedback.c examples/board_reply.c -o "$work/board_reply.exe"
+if ($LASTEXITCODE) { throw 'Failed to build the synthetic board' }
+foreach ($mode in 'bench', 'field') {
+    & "$work/board_reply.exe" "$work/replay-10.bin" "$work/$mode.bin" "$work/$mode.txt" $mode
+    if ($LASTEXITCODE) { throw 'Board reply failed' }
+}
+$previousDir = $env:FF_RX_TEST_DIR
+try {
+    $env:FF_RX_TEST_DIR = $work
+    cargo test --locked --test feedback check_c_output -- --ignored
+    if ($LASTEXITCODE) { throw 'Rust/C feedback interoperability failed' }
+} finally {
+    $env:FF_RX_TEST_DIR = $previousDir
+}

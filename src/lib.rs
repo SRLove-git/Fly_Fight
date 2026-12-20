@@ -1,5 +1,9 @@
 #![forbid(unsafe_code)]
+pub mod feedback;
+pub mod monitor;
 pub mod protocol;
+pub mod recording;
+pub mod runtime;
 pub mod sim;
 
 pub const ROUND_TRIP: &str = include_str!("../tracks/round_trip.json");

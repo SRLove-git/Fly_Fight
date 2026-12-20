@@ -1,4 +1,4 @@
-use crate::{editor::Editor, theme::*};
+use crate::{editor::Editor, review::Screen, theme::*};
 use eframe::egui::*;
 use fly_fight::sim::{Kind, Sample};
 
@@ -10,6 +10,9 @@ pub struct Map {
     recorded: bool,
     pub snap: bool,
     pub labels: bool,
+    pub follow: bool,
+    pub trace_only: bool,
+    awaiting_position: bool,
     pub cursor: Option<Pos2>,
 }
 
@@ -36,21 +39,46 @@ impl Map {
         pt
     }
 
-    pub fn show(&mut self, ui: &mut Ui, editor: &mut Editor, sample: Sample, running: bool) {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        editor: &mut Editor,
+        sample: Option<Sample>,
+        running: bool,
+        rx: &Screen,
+    ) -> Option<usize> {
+        let mut clicked = None;
         let (r, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let field = sample.is_none();
+        let running = running || field;
+        let actual = rx.current.and_then(|r| r.report.position);
+        if field && self.trace_only && self.awaiting_position && actual.is_some() {
+            self.fit();
+        }
         if self.scale == 0. {
-            let bounds = Rect::from_points(
-                &editor
-                    .track
-                    .nodes
-                    .iter()
-                    .map(|n| pos2(n.x, n.y))
-                    .collect::<Vec<_>>(),
-            );
+            self.awaiting_position =
+                field && self.trace_only && rx.trail.iter().all(Option::is_none);
+            let mut bounds = Rect::NOTHING;
+            if field {
+                for &[x, y] in rx.trail.iter().flatten() {
+                    bounds.extend_with(pos2(x, y));
+                }
+            }
+            if !field || !self.trace_only || bounds == Rect::NOTHING {
+                for n in &editor.track.nodes {
+                    bounds.extend_with(pos2(n.x, n.y));
+                }
+            }
             self.center = bounds.center();
             self.scale = ((r.width() - 130.) / bounds.width().max(5.))
                 .min((r.height() - 145.) / bounds.height().max(5.))
                 .clamp(0.03, 42.);
+        }
+        if field
+            && self.follow
+            && let Some([x, y]) = actual
+        {
+            self.center = pos2(x, y);
         }
         let pointer = response
             .hover_pos()
@@ -67,7 +95,9 @@ impl Map {
                 .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(i, _)| i)
         };
-        let over = pointer.and_then(|p| hit(p, self));
+        let over = pointer
+            .and_then(|p| hit(p, self))
+            .filter(|_| !field || !self.trace_only);
         if response.drag_started() {
             self.dragging = ui
                 .input(|i| i.pointer.press_origin())
@@ -90,6 +120,7 @@ impl Map {
                     editor.insert(pos.x, pos.y);
                 } else if let Some(i) = over {
                     editor.selected = i;
+                    clicked = Some(i);
                 }
             }
             if response.dragged() {
@@ -107,6 +138,7 @@ impl Map {
                     }
                 } else {
                     let d = response.drag_delta();
+                    self.follow = false;
                     self.center += vec2(-d.x, d.y) / self.scale;
                 }
             }
@@ -127,8 +159,12 @@ impl Map {
         let p = ui.painter_at(r);
         p.rect_filled(r, 0, BG);
         self.grid(&p, r);
-        self.road(&p, r, editor, sample);
-        self.markers(&p, r, editor, over);
+        if !field || !self.trace_only {
+            self.road(&p, r, editor, sample.map_or(0., |s| s.distance));
+            if !field {
+                self.markers(&p, r, editor, over, Some(editor.selected));
+            }
+        }
         if let (Some(kind), Some(pt)) = (editor.tool, self.cursor)
             && !running
         {
@@ -137,29 +173,59 @@ impl Map {
             p.circle_stroke(q, 14., Stroke::new(1.5, color(kind)));
             symbol(&p, q, kind, 9.);
         }
-        let car = self.project(r, sample.x, sample.y);
-        let dir = Vec2::angled(-sample.yaw.to_radians());
-        let side = dir.rot90();
-        let nose = car + dir * 15.;
-        p.circle_filled(car, 18., MINT.gamma_multiply(0.12));
-        p.add(Shape::convex_polygon(
-            vec![
-                nose,
-                car - dir * 10. + side * 9.,
-                car - dir * 7. - side * 9.,
-            ],
-            MINT,
-            Stroke::new(2., BG),
-        ));
-        line(
-            &p,
-            car - dir * 2. - side * 3.,
-            car - dir * 2. + side * 3.,
-            2.,
-            BG,
-        );
-        let note = if let Some(k) = editor.tool.filter(|_| !running) {
+        if field {
+            let tint = if rx.stale { DIM } else { CYAN };
+            for part in rx.trail.split(Option::is_none) {
+                if part.len() < 2 {
+                    continue;
+                }
+                let path: Vec<_> = part
+                    .iter()
+                    .flatten()
+                    .map(|&[x, y]| self.project(r, x, y))
+                    .collect();
+                p.add(Shape::line(
+                    path.clone(),
+                    Stroke::new(7., BG.gamma_multiply(0.8)),
+                ));
+                p.add(Shape::line(path, Stroke::new(3., tint)));
+            }
+            if !self.trace_only {
+                let active = rx
+                    .filter_node
+                    .or_else(|| rx.current.and_then(|row| row.node()));
+                self.markers(&p, r, editor, over, active);
+            }
+            if let Some([x, y]) = actual {
+                let pos = self.project(r, x, y);
+                if let Some(yaw) = rx.current.and_then(|s| s.report.yaw) {
+                    Self::car(&p, pos, yaw, tint);
+                } else {
+                    p.circle(pos, 8., tint, Stroke::new(2., BG));
+                }
+            }
+        } else if let Some(sample) = sample {
+            Self::car(&p, self.project(r, sample.x, sample.y), sample.yaw, MINT);
+            if rx.pinned
+                && let Some(input) = rx.current.and_then(|r| r.stimulus)
+            {
+                let pos = self.project(r, input.sample.x, input.sample.y);
+                p.circle_stroke(pos, 18., Stroke::new(2., CYAN));
+                p.circle_filled(pos, 4., CYAN);
+            }
+        }
+        let note = if field {
+            match rx.current {
+                None => "等待单片机上报位置与决策".into(),
+                Some(_) if rx.stale => "数据已停止更新   ·   显示最后一次上报".into(),
+                Some(_) if actual.is_none() => "当前位置无效或未上报   ·   轨迹已断开".into(),
+                Some(_) if self.trace_only => "板端轨迹   ·   拖动平移   ·   滚轮缩放".into(),
+                Some(_) => "蓝色为板端轨迹   ·   灰色为参考赛道".into(),
+            }
+        } else if let Some(k) = editor.tool.filter(|_| !running) {
             format!("点击放置{}   ·   右键取消", k.label())
+        } else if rx.pinned && rx.current.is_some_and(|r| r.stimulus.is_some()) {
+            "蓝圈为决策对应的输入位置   ·   绿色为当前仿真车".into()
         } else if running {
             "仿真中   ·   暂停后编辑赛道".into()
         } else {
@@ -171,6 +237,30 @@ impl Map {
             note,
             FontId::proportional(12.),
             DIM,
+        );
+        clicked
+    }
+
+    fn car(p: &Painter, car: Pos2, yaw: f32, tint: Color32) {
+        let dir = Vec2::angled(-yaw.to_radians());
+        let side = dir.rot90();
+        let nose = car + dir * 15.;
+        p.circle_filled(car, 18., tint.gamma_multiply(0.12));
+        p.add(Shape::convex_polygon(
+            vec![
+                nose,
+                car - dir * 10. + side * 9.,
+                car - dir * 7. - side * 9.,
+            ],
+            tint,
+            Stroke::new(2., BG),
+        ));
+        line(
+            p,
+            car - dir * 2. - side * 3.,
+            car - dir * 2. + side * 3.,
+            2.,
+            BG,
         );
     }
 
@@ -228,7 +318,7 @@ impl Map {
         );
     }
 
-    fn road(&self, p: &Painter, r: Rect, e: &Editor, s: Sample) {
+    fn road(&self, p: &Painter, r: Rect, e: &Editor, distance: f32) {
         let route = &e.route;
         let total = route.total();
         let point = |d: f32| {
@@ -294,7 +384,7 @@ impl Map {
         }
         for pair in route.marks.windows(2) {
             let d = (pair[0] + pair[1]) * 0.5;
-            if (pair[1] - pair[0]) * self.scale > 97. && d > s.distance {
+            if (pair[1] - pair[0]) * self.scale > 97. && d > distance {
                 let c = point(d);
                 let dir = (point(d + 0.1) - point(d - 0.1)).normalized();
                 for sign in [-1., 1.] {
@@ -308,15 +398,22 @@ impl Map {
                 }
             }
         }
-        if s.distance > 0. {
+        if distance > 0. {
             p.add(Shape::line(
-                segment(0., s.distance.min(total)),
+                segment(0., distance.min(total)),
                 Stroke::new(3., MINT),
             ));
         }
     }
 
-    fn markers(&self, p: &Painter, r: Rect, e: &Editor, over: Option<usize>) {
+    fn markers(
+        &self,
+        p: &Painter,
+        r: Rect,
+        e: &Editor,
+        over: Option<usize>,
+        active: Option<usize>,
+    ) {
         let positions: Vec<_> = e
             .track
             .nodes
@@ -325,7 +422,7 @@ impl Map {
             .collect();
         let mut used = Vec::new();
         let mut order: Vec<_> = (0..positions.len()).collect();
-        order.sort_by_key(|&i| (i != e.selected, Some(i) != over));
+        order.sort_by_key(|&i| (Some(i) != active, Some(i) != over));
         for i in order {
             let q = positions[i];
             if !r.expand(45.).contains(q) {
@@ -333,7 +430,7 @@ impl Map {
             }
             let kind = e.track.nodes[i].kind;
             let c = color(kind);
-            let selected = i == e.selected;
+            let selected = Some(i) == active;
             let radius = if kind == Kind::Waypoint { 6. } else { 12. };
             p.circle_filled(q, radius, PANEL);
             p.circle_stroke(q, radius, Stroke::new(1.5, c));

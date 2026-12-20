@@ -15,7 +15,7 @@ pub fn encode(sample: &Sample, seq: u16, template: Option<&str>) -> Result<Vec<u
     }
 }
 
-fn crc16(bytes: &[u8]) -> u16 {
+pub(crate) fn crc16(bytes: &[u8]) -> u16 {
     let mut crc = 0xffff_u16;
     for &byte in bytes {
         crc ^= u16::from(byte) << 8;

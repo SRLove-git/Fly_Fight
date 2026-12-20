@@ -2,6 +2,7 @@
 #define FF_TC_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -44,6 +45,9 @@ typedef struct {
 
 /* Feed bytes in receive order. Only a true return writes to *out. */
 bool ff_tc_push(ff_tc_rx_t *rx, uint8_t byte, ff_tc_sample_t *out);
+
+/* CCITT-FALSE, shared by both directions. */
+uint16_t ff_tc_crc16(const uint8_t *bytes, size_t size);
 
 #ifdef __cplusplus
 }
