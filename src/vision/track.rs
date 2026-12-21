@@ -1,6 +1,6 @@
 //! Build a ribbon along the exact centreline and height profile used by the 2D simulation.
 use super::geometry::{Mesh, Paint};
-use crate::sim::{Kind, Route};
+use crate::sim::{Crossing, Kind, Route};
 use glam::{Vec3, vec3};
 
 const X: Vec3 = Vec3::X;
@@ -75,13 +75,23 @@ impl Course {
                     Kind::Waypoint,
                 );
             }
+            if let Some(zone) = route.crossing(i) {
+                steps(&mut mesh, zone, node.kind == Kind::Detour);
+            }
+            if route.is_race() && matches!(node.kind, Kind::Start | Kind::Finish) {
+                timing_gate(&mut mesh, a, radius);
+            }
             match node.kind {
+                Kind::Cone if route.is_race() => {
+                    let [x, y] = route.cone(i).unwrap();
+                    cone(&mut mesh, vec3(x, y, 0.), width);
+                }
                 Kind::Cone => {
                     for side in [-1., 1.] {
                         cone(&mut mesh, a.side(side * radius * 0.86), width);
                     }
                 }
-                Kind::Detour => {
+                Kind::Detour if !route.is_race() => {
                     for j in 0..3 {
                         let center = Slice::at(route, start + (end - start) * j as f32 / 3.);
                         cone(&mut mesh, center.side(radius * 0.82), width);
@@ -123,6 +133,68 @@ impl Course {
             size,
             width,
         })
+    }
+}
+
+fn steps(m: &mut Mesh, zone: Crossing, bypass: bool) {
+    let [x, y] = zone.forward;
+    let forward = vec3(x, y, 0.);
+    let left = vec3(-y, x, 0.);
+    let w = Crossing::HALF_WIDTH;
+    if bypass {
+        let [x, y] = zone.point(0.5, false);
+        m.block(
+            vec3(x, y, -0.014),
+            forward * zone.length * 0.27,
+            left * w,
+            Z * 0.013,
+            Paint::rgb(0x375576),
+        );
+    }
+    let half = Z * Crossing::HEIGHT * 0.5;
+    for t in Crossing::STEPS {
+        let [x, y] = zone.point(t, false);
+        for j in 0..12 {
+            let p = vec3(x, y, 0.) + left * w * ((j as f32 + 0.5) / 6. - 1.);
+            let color = if j % 2 == 0 { 0xffbd17 } else { 0x22252b };
+            m.block(
+                p + half,
+                forward * (zone.length * 0.05).min(0.12),
+                left * w / 12.,
+                half,
+                Paint::rgb(color),
+            );
+        }
+    }
+}
+
+fn timing_gate(m: &mut Mesh, a: Slice, r: f32) {
+    let w = r + 0.5;
+    let frame = Paint::rgb(0x20304a);
+    for side in [-w, w] {
+        m.block(
+            a.side(side) + Z * 0.85,
+            a.forward * 0.075,
+            a.left * 0.055,
+            Z * 0.85,
+            frame,
+        );
+    }
+    for j in 0..16 {
+        for row in 0..2 {
+            let p = a.side(w * ((j as f32 + 0.5) / 8. - 1.)) + Z * (1.7 + row as f32 * 0.13);
+            m.block(
+                p,
+                a.forward * 0.07,
+                a.left * w / 16.,
+                Z * 0.065,
+                if (j + row) % 2 == 0 {
+                    frame
+                } else {
+                    Paint::rgb(0xf5f6f2)
+                },
+            );
+        }
     }
 }
 
@@ -366,7 +438,12 @@ mod tests {
     #[test]
     fn all_profiles_and_finite_meshes() {
         let mut seen = [false; 11];
-        for json in [crate::EMPTY, crate::ROUND_TRIP, crate::DETOUR] {
+        for json in [
+            crate::COMPETITION,
+            crate::EMPTY,
+            crate::ROUND_TRIP,
+            crate::DETOUR,
+        ] {
             let route = Route::new(&serde_json::from_str(json).unwrap()).unwrap();
             let scene = Course::new(&route, 1.8).unwrap();
             assert!(scene.mesh.triangles() < 120000);

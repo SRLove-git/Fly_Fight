@@ -1,5 +1,5 @@
 use fly_fight::{
-    ROUND_TRIP,
+    COMPETITION,
     sim::{Kind, Node, Route, Track},
 };
 use std::{fs, io::Read, path::Path, sync::Arc};
@@ -15,11 +15,32 @@ pub const TOOLS: [Kind; 8] = [
     Kind::Detour,
 ];
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Placement {
+    Single(Kind),
+    Slalom,
+    Turn,
+    Flight,
+    Bypass,
+}
+
+impl Placement {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Single(k) => k.label(),
+            Self::Slalom => "连续绕桩",
+            Self::Turn => "绕锥掉头",
+            Self::Flight => "双阶飞渡",
+            Self::Bypass => "地面绕行",
+        }
+    }
+}
+
 pub struct Editor {
     pub track: Track,
     pub route: Arc<Route>,
     pub selected: usize,
-    pub tool: Option<Kind>,
+    pub tool: Option<Placement>,
     pub dirty: bool,
     pub error: Option<String>,
     undo: Vec<(Track, usize)>,
@@ -28,7 +49,7 @@ pub struct Editor {
 
 impl Editor {
     pub fn new() -> Self {
-        let track = serde_json::from_str(ROUND_TRIP).unwrap();
+        let track = serde_json::from_str(COMPETITION).unwrap();
         let route = Arc::new(Route::new(&track).unwrap());
         Self {
             track,
@@ -99,8 +120,60 @@ impl Editor {
         false
     }
 
-    pub fn insert(&mut self, x: f32, y: f32) {
-        let Some(kind) = self.tool else { return };
+    pub fn set_race(&mut self, race: bool) {
+        let mut track = self.track.clone();
+        track.version = if race { 2 } else { 1 };
+        self.tool = None;
+        self.install(track, self.selected, true);
+    }
+
+    pub fn preview(&self, x: f32, y: f32) -> Vec<Node> {
+        let Some(tool) = self.tool else { return vec![] };
+        let from = self.track.nodes[self.selected.min(self.track.nodes.len() - 2)];
+        let (sin, cos) = (y - from.y).atan2(x - from.x).sin_cos();
+        let at = |forward: f32, left: f32, kind, length| Node {
+            x: x + forward * cos - left * sin,
+            y: y + forward * sin + left * cos,
+            kind,
+            length,
+        };
+        let kind = match tool {
+            Placement::Single(k) => k,
+            Placement::Slalom => {
+                return (0..5)
+                    .map(|i| {
+                        at(
+                            i as f32 * 6.,
+                            if i % 2 == 0 { 1. } else { -1. },
+                            Kind::Cone,
+                            1.,
+                        )
+                    })
+                    .collect();
+            }
+            Placement::Turn => {
+                return vec![
+                    at(0., 0., Kind::Waypoint, 1.),
+                    at(6., 6., Kind::Cone, 1.5),
+                    at(0., 12., Kind::Waypoint, 1.),
+                ];
+            }
+            Placement::Flight | Placement::Bypass => {
+                return vec![
+                    at(
+                        0.,
+                        0.,
+                        if tool == Placement::Flight {
+                            Kind::Glide
+                        } else {
+                            Kind::Detour
+                        },
+                        9.,
+                    ),
+                    at(9., 0., Kind::Landing, 6.),
+                ];
+            }
+        };
         let length = match kind {
             Kind::Glide | Kind::Bumps => 7.,
             Kind::Grass => 8.,
@@ -108,10 +181,19 @@ impl Editor {
             Kind::Landing => 5.,
             _ => 1.,
         };
+        vec![Node { x, y, kind, length }]
+    }
+
+    pub fn insert(&mut self, x: f32, y: f32) {
+        let added = self.preview(x, y);
+        if added.is_empty() {
+            return;
+        }
         let mut track = self.track.clone();
         let index = (self.selected + 1).min(track.nodes.len() - 1);
-        track.nodes.insert(index, Node { x, y, kind, length });
-        if self.install(track, index, true) {
+        let last = index + added.len() - 1;
+        track.nodes.splice(index..index, added);
+        if self.install(track, last, true) {
             self.tool = None;
         }
     }
@@ -164,15 +246,50 @@ mod tests {
     use super::*;
     use fly_fight::EMPTY;
     #[test]
+    fn race_groups_rotate_and_undo_atomically() {
+        for (tool, count) in [
+            (Placement::Slalom, 5),
+            (Placement::Turn, 3),
+            (Placement::Flight, 2),
+            (Placement::Bypass, 2),
+        ] {
+            let mut editor = Editor::new();
+            assert!(editor.load(EMPTY));
+            let original = editor.track.clone();
+            editor.set_race(true);
+            let from = editor.track.nodes[0];
+            editor.tool = Some(tool);
+            let preview = editor.preview(from.x, from.y + 5.);
+            assert_eq!(preview.len(), count);
+            if count == 2 {
+                assert!((preview[1].y - from.y - 14.).abs() < 0.001);
+            }
+            editor.insert(from.x, from.y + 5.);
+            assert_eq!(&editor.track.nodes[1..=count], preview);
+            assert_eq!(editor.selected, count);
+            if tool == Placement::Turn {
+                assert_eq!(editor.route.label(2), "掉头锥");
+            }
+            editor.history(false);
+            assert_eq!(editor.track.nodes, original.nodes);
+            editor.history(false);
+            assert_eq!(editor.track, original);
+            editor.history(true);
+            editor.history(true);
+            assert_eq!(editor.track.nodes.len(), count + 2);
+        }
+    }
+
+    #[test]
     fn placement_validation_and_history() {
         let mut e = Editor::new();
         assert!(e.load(EMPTY));
-        e.tool = Some(Kind::Glide);
+        e.tool = Some(Placement::Single(Kind::Glide));
         e.insert(0., 0.);
         assert!(e.error.is_some());
         assert_eq!(e.track.nodes.len(), 2);
         e.insert(20., 1.);
-        e.tool = Some(Kind::Cone);
+        e.tool = Some(Placement::Single(Kind::Cone));
         e.insert(30., 0.);
         e.reorder(-1);
         assert_eq!(e.track.nodes[1].kind, Kind::Cone);

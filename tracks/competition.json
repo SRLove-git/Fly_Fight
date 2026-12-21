@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "name": "凌空飞渡 · 比赛训练场",
+  "nodes": [
+    {"x":0,"y":0,"kind":"Start","length":1},
+    {"x":12,"y":0,"kind":"Bumps","length":6},
+    {"x":25,"y":0,"kind":"Ramp","length":6},
+    {"x":38,"y":0,"kind":"Grass","length":8},
+    {"x":61,"y":0,"kind":"Glide","length":9},
+    {"x":70,"y":0,"kind":"Landing","length":6},
+    {"x":83,"y":0,"kind":"Waypoint","length":1},
+    {"x":95,"y":12,"kind":"Cone","length":2},
+    {"x":83,"y":24,"kind":"Waypoint","length":1},
+    {"x":70,"y":24,"kind":"Glide","length":9},
+    {"x":61,"y":24,"kind":"Landing","length":6},
+    {"x":53,"y":24,"kind":"Waypoint","length":1},
+    {"x":45,"y":23,"kind":"Cone","length":1},
+    {"x":38,"y":25,"kind":"Cone","length":1},
+    {"x":31,"y":23,"kind":"Cone","length":1},
+    {"x":24,"y":25,"kind":"Cone","length":1},
+    {"x":17,"y":23,"kind":"Cone","length":1},
+    {"x":10,"y":25,"kind":"Cone","length":1},
+    {"x":0,"y":24,"kind":"Finish","length":1}
+  ]
+}

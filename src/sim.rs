@@ -92,8 +92,8 @@ pub struct Track {
 
 impl Track {
     pub fn validate(&self) -> Result<(), String> {
-        if self.version != 1 {
-            return Err(format!("不支持赛道版本 {}，需要版本 1", self.version));
+        if !matches!(self.version, 1 | 2) {
+            return Err(format!("不支持赛道版本 {}，需要版本 1 或 2", self.version));
         }
         let n = self.nodes.len();
         if !(2..=512).contains(&n) {
@@ -140,10 +140,50 @@ fn tangent(nodes: &[Node], i: usize) -> [f32; 2] {
     })
 }
 
+/// Competition obstacle coordinates are independent of the chosen approach.
+#[derive(Clone, Copy, Debug)]
+pub struct Crossing {
+    pub origin: [f32; 2],
+    pub forward: [f32; 2],
+    pub length: f32,
+}
+
+impl Crossing {
+    pub const STEPS: [f32; 2] = [0.27, 0.73];
+    pub const HALF_WIDTH: f32 = 1.2;
+    pub const HEIGHT: f32 = 0.08;
+
+    fn between(a: Node, b: Node) -> Self {
+        let d = separation(a.position(), b.position());
+        Self {
+            origin: a.position(),
+            forward: [(b.x - a.x) / d, (b.y - a.y) / d],
+            length: a.length.min(d),
+        }
+    }
+
+    pub fn point(self, fraction: f32, bypass: bool) -> [f32; 2] {
+        let t = (fraction.min(1. - fraction) / Self::STEPS[0]).clamp(0., 1.);
+        let offset = if bypass {
+            2.35 * t * t * (3. - 2. * t)
+        } else {
+            0.
+        };
+        let [dx, dy] = self.forward;
+        let s = self.length * fraction;
+        [
+            self.origin[0] + s * dx + offset * dy,
+            self.origin[1] + s * dy - offset * dx,
+        ]
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Route {
     /// Arc length at each editable node, with the start at zero.
     pub marks: Vec<f32>,
+    race: bool,
+    ends: Vec<f32>,
     nodes: Vec<Node>,
     points: Vec<(f32, [f32; 2])>,
 }
@@ -153,11 +193,36 @@ impl Route {
         track.validate()?;
         let nodes = &track.nodes;
         let mut marks = vec![0.0];
+        let race = track.version == 2;
+        let mut ends = Vec::with_capacity(nodes.len());
         let mut prev = nodes[0].position();
         let mut points = vec![(0.0, prev)];
         let mut distance = 0.0_f64;
         for (i, pair) in nodes.windows(2).enumerate() {
             let [a, b] = [pair[0].position(), pair[1].position()];
+            if race && matches!(pair[0].kind, Kind::Glide | Kind::Detour) {
+                // Both choices cross the same footprint. Measure the longer
+                // bypass along the actual curve, keeping the JSON length intact.
+                let zone = Crossing::between(pair[0], pair[1]);
+                for j in 1..=100 {
+                    let p = if j == 100 && zone.length == separation(a, b) {
+                        b
+                    } else {
+                        zone.point(j as f32 / 100., pair[0].kind == Kind::Detour)
+                    };
+                    distance += f64::from(separation(prev, p));
+                    points.push((distance as f32, p));
+                    prev = p;
+                }
+                ends.push(distance as f32);
+                if prev != b {
+                    distance += f64::from(separation(prev, b));
+                    points.push((distance as f32, b));
+                    prev = b;
+                }
+                marks.push(distance as f32);
+                continue;
+            }
             let [ta, tb] = [tangent(nodes, i), tangent(nodes, i + 1)];
             let steps = (separation(a, b) * 10.0).ceil().clamp(24.0, 512.0) as usize;
             for j in 1..=steps {
@@ -176,9 +241,20 @@ impl Route {
                 points.push((distance as f32, p));
                 prev = p;
             }
+            // In race maps Cone.length sets lateral offset, independent
+            // of the one-metre TC detection window.
+            let length = if race && pair[0].kind == Kind::Cone {
+                1.
+            } else {
+                pair[0].length
+            };
+            ends.push((marks[i] + length).min(distance as f32));
             marks.push(distance as f32);
         }
+        ends.push(distance as f32);
         Ok(Self {
+            race,
+            ends,
             marks,
             nodes: nodes.clone(),
             points,
@@ -213,8 +289,52 @@ impl Route {
     }
 
     pub fn end(&self, i: usize) -> f32 {
-        (self.marks[i] + self.nodes[i].length)
-            .min(self.marks.get(i + 1).copied().unwrap_or(self.total()))
+        self.ends[i]
+    }
+
+    pub fn is_race(&self) -> bool {
+        self.race
+    }
+
+    pub fn crossing(&self, i: usize) -> Option<Crossing> {
+        let node = *self.nodes.get(i)?;
+        (self.race && matches!(node.kind, Kind::Glide | Kind::Detour))
+            .then(|| Crossing::between(node, self.nodes[i + 1]))
+    }
+
+    /// The editable node is the passing point. Place one cone toward
+    /// the inside of the bend, alternating sides in a slalom.
+    pub fn cone(&self, i: usize) -> Option<[f32; 2]> {
+        let p = self.nodes.get(i)?;
+        if !self.race || p.kind != Kind::Cone {
+            return None;
+        }
+        let a = self.nodes[i - 1];
+        let b = self.nodes[i + 1];
+        let cross = (p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x);
+        let offset = if cross < 0. { -1. } else { 1. } * p.length.min(3.);
+        let (s, c) = self.yaw(self.marks[i]).to_radians().sin_cos();
+        Some([p.x - offset * s, p.y + offset * c])
+    }
+
+    pub fn label(&self, i: usize) -> &'static str {
+        let p = self.nodes[i];
+        if self.race && p.kind == Kind::Cone {
+            let a = self.nodes[i - 1];
+            let b = self.nodes[i + 1];
+            let dot = (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y);
+            if dot
+                <= 0.001
+                    * separation(a.position(), p.position())
+                    * separation(b.position(), p.position())
+            {
+                "掉头锥"
+            } else {
+                "绕桩锥"
+            }
+        } else {
+            p.kind.label()
+        }
     }
 
     pub fn nodes(&self) -> &[Node] {
@@ -510,7 +630,7 @@ mod tests {
         let json = serde_json::to_string(&orig).unwrap();
         assert_eq!(serde_json::from_str::<Track>(&json).unwrap(), orig);
         let mut track = orig.clone();
-        track.version = 2;
+        track.version = 3;
         assert!(track.validate().is_err());
         for kind in [Kind::Start, Kind::Finish] {
             assert!(straight(kind, 1.0).validate().is_err());

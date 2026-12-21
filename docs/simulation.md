@@ -31,7 +31,7 @@ cargo run --example replay -- tracks/round_trip.json run-10.csv 10 sample.txt
 
 ## 编辑赛道
 
-赛道保存为 UTF-8 JSON。下面的直线样例在起点后 16 m 设置了一个 7 m 的平地滑翔区。
+赛道保存为 UTF-8 JSON。版本 2 启用[比赛场地](competition.md)，其中单锥的偏距、飞渡和绕行路径单独定义。以下为版本 1 的联调格式。下面的直线样例在起点后 16 m 设置了一个 7 m 的平地滑翔区。
 
 ```json
 {

@@ -256,7 +256,7 @@ impl SceneUi {
                             p.text(
                                 origin + vec2(55., 0.),
                                 Align2::LEFT_CENTER,
-                                node.kind.label(),
+                                editor.route.label(i),
                                 FontId::proportional(14.),
                                 if active { MINT } else { TEXT },
                             );

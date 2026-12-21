@@ -8,6 +8,7 @@ pub mod sim;
 #[cfg(feature = "vision")]
 pub mod vision;
 
+pub const COMPETITION: &str = include_str!("../tracks/competition.json");
 pub const ROUND_TRIP: &str = include_str!("../tracks/round_trip.json");
 pub const DETOUR: &str = include_str!("../tracks/detour.json");
 pub const EMPTY: &str = include_str!("../tracks/empty.json");
@@ -20,6 +21,8 @@ mod tests {
     #[test]
     fn drive_builtin_tracks_and_check_every_frame() {
         for (map, speed, expected) in [
+            (COMPETITION, 10., (2, 0)),
+            (COMPETITION, 6., (0, 2)),
             (ROUND_TRIP, 10.0, (2, 0)),
             (ROUND_TRIP, 6.0, (0, 2)),
             (DETOUR, 10.0, (0, 0)),

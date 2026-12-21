@@ -1,7 +1,8 @@
-/* Verify the default round-trip replay with the same code that runs on TC. */
+/* Verify the round-trip and competition replays with the same code that runs on TC. */
 #include "../firmware/tc/ff_tc.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 int main(int argc, char **argv)
 {
@@ -11,7 +12,7 @@ int main(int argc, char **argv)
     unsigned last_phase = FF_PHASE_READY;
     uint32_t last_time = 0;
     int c;
-    assert(argc == 3);
+    assert(argc == 4);
     FILE *input = fopen(argv[1], "rb");
     assert(input != NULL);
     while ((c = fgetc(input)) != EOF) {
@@ -37,7 +38,7 @@ int main(int argc, char **argv)
     fclose(input);
     assert(rx.rejected == 0 && rx.used == 0);
     assert(s.phase == FF_PHASE_FINISHED && s.speed_mm_s == 0);
-    assert(s.kind == FF_KIND_FINISH && s.index == 17 && s.gps_valid);
+    assert(s.kind == FF_KIND_FINISH && s.index == strtoul(argv[3], NULL, 10) && s.gps_valid);
     assert(landings == (argv[2][0] == '2' ? 2u : 0u));
     assert(failures == 2 - landings);
     printf("%u frames, %u successful landings, %u failures\n", frames, landings, failures);

@@ -19,7 +19,12 @@ foreach ($speed in 10, 6) {
     $file = "$work/replay-$speed.bin"
     cargo run --locked --example replay -- tracks/round_trip.json $file $speed
     if ($LASTEXITCODE) { throw 'Replay failed' }
-    & "$work/check_stream.exe" $file $expected
+    & "$work/check_stream.exe" $file $expected 17
+    if ($LASTEXITCODE) { throw 'Round-trip stream test failed' }
+    $race = "$work/competition-$speed.bin"
+    cargo run --locked --example replay -- tracks/competition.json $race $speed
+    if ($LASTEXITCODE) { throw 'Competition replay failed' }
+    & "$work/check_stream.exe" $race $expected 18
     if ($LASTEXITCODE) { throw 'Stream test failed' }
 }
 gcc @flags firmware/tc/ff_tc.c firmware/tc/ff_feedback.c tests/test_feedback.c -o "$work/test_feedback.exe"

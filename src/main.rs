@@ -12,7 +12,7 @@ mod serial_ui;
 mod theme;
 
 use crate::{
-    editor::{Editor, TOOLS},
+    editor::{Editor, Placement, TOOLS},
     map::Map,
     review::{Review, Screen},
     runtime::{Command, Mode, Runtime, View},
@@ -20,7 +20,10 @@ use crate::{
     theme::*,
 };
 use eframe::egui::*;
-use fly_fight::{DETOUR, EMPTY, ROUND_TRIP, sim::Phase};
+use fly_fight::{
+    COMPETITION, DETOUR, EMPTY, ROUND_TRIP,
+    sim::{Kind, Phase},
+};
 use rfd::FileDialog;
 use std::{sync::Arc, time::Duration};
 
@@ -265,6 +268,7 @@ impl App {
                             ui.separator();
                             ui.label(small("内置赛道"));
                             for (name, json) in [
+                                ("比赛训练场", COMPETITION),
                                 ("双向飞渡", ROUND_TRIP),
                                 ("地面绕行", DETOUR),
                                 ("新建空白赛道", EMPTY),
@@ -403,8 +407,8 @@ impl App {
                             let width = (ui.available_width() - 8.) / 2.;
                             for &k in row {
                                 let (r, response) =
-                                    ui.allocate_exact_size(vec2(width, 43.), Sense::click());
-                                let active = self.editor.tool == Some(k);
+                                    ui.allocate_exact_size(vec2(width, 34.), Sense::click());
+                                let active = self.editor.tool == Some(Placement::Single(k));
                                 let p = ui.painter();
                                 let fill = if active {
                                     Color32::from_rgb(32, 70, 73)
@@ -429,10 +433,44 @@ impl App {
                                     TEXT,
                                 );
                                 if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                                    self.editor.tool = (!active).then_some(k);
+                                    self.editor.tool = (!active).then_some(Placement::Single(k));
                                 }
                             }
                         });
+                    }
+                    let mut race = self.editor.route.is_race();
+                    if ui
+                        .checkbox(&mut race, "比赛场地")
+                        .on_hover_text("启用单锥绕桩、双台阶及绕行路线。关闭恢复旧版联调布局。")
+                        .changed()
+                    {
+                        self.editor.set_race(race);
+                    }
+                    if race {
+                        for row in [
+                            [Placement::Slalom, Placement::Turn],
+                            [Placement::Flight, Placement::Bypass],
+                        ] {
+                            ui.horizontal(|ui| {
+                                let w = (ui.available_width() - 8.) / 2.;
+                                for tool in row {
+                                    let active = self.editor.tool == Some(tool);
+                                    if ui
+                                        .add_sized(
+                                            [w, 28.],
+                                            Button::new(
+                                                RichText::new(tool.label()).size(13.).color(MINT),
+                                            )
+                                            .selected(active),
+                                        )
+                                        .on_hover_text("按前一节点到鼠标的方向成组放置，可整体撤销")
+                                        .clicked()
+                                    {
+                                        self.editor.tool = (!active).then_some(tool);
+                                    }
+                                }
+                            });
+                        }
                     }
                 });
                 ui.add_space(4.);
@@ -476,7 +514,7 @@ impl App {
                             p.text(
                                 q + vec2(59., 0.),
                                 Align2::LEFT_CENTER,
-                                node.kind.label(),
+                                self.editor.route.label(i),
                                 FontId::proportional(13.),
                                 TEXT,
                             );
@@ -518,6 +556,14 @@ impl App {
                 ui.colored_label(color(node.kind), node.kind.label());
             }
         });
+        let race = self.editor.route.is_race();
+        if race && matches!(node.kind, Kind::Glide | Kind::Detour) {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut node.kind, Kind::Glide, "双阶飞渡");
+                ui.selectable_value(&mut node.kind, Kind::Detour, "地面绕行");
+            });
+        }
+        let cone = race && node.kind == Kind::Cone;
         Grid::new("position")
             .spacing([9., 7.])
             .num_columns(2)
@@ -525,7 +571,11 @@ impl App {
                 for (label, val, range) in [
                     ("X  东向", &mut node.x, -1000.0..=1000.),
                     ("Y  北向", &mut node.y, -1000.0..=1000.),
-                    ("作用长度", &mut node.length, 0.5..=100.),
+                    (
+                        if cone { "锥桶偏距" } else { "作用长度" },
+                        &mut node.length,
+                        0.5..=if cone { 3. } else { 100. },
+                    ),
                 ] {
                     ui.label(small(label));
                     ui.add_sized(
@@ -543,8 +593,12 @@ impl App {
             self.editor.change(node, true);
         }
         if let Some(next) = self.editor.route.marks.get(i + 1) {
-            let d = next - self.editor.route.marks[i];
-            if d + 0.001 < node.length {
+            let d = self
+                .editor
+                .route
+                .crossing(i)
+                .map_or(next - self.editor.route.marks[i], |zone| zone.length);
+            if !cone && d + 0.001 < node.length {
                 ui.colored_label(ORANGE, format!("受下个节点限制，实际 {d:.2} m"));
             }
         }
@@ -1184,7 +1238,7 @@ mod ui_tests {
             draw(&mut app, vec![]);
         }
         let pos = pos2(600., 350.);
-        app.editor.tool = Some(Kind::Grass);
+        app.editor.tool = Some(Placement::Single(Kind::Grass));
         draw(&mut app, vec![Event::PointerMoved(pos), button(pos, true)]);
         draw(&mut app, vec![button(pos, false)]);
         assert_eq!(app.editor.selected, 5);

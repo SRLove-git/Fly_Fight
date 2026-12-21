@@ -51,7 +51,7 @@ cargo test --locked --release --lib blender_round_trip -- --ignored
 cargo test --locked --no-default-features --features vision --test camera -- --include-ignored
 ```
 
-Linux 下无界面库测试还会通过成对的伪终端检查实际串口读写路径。内置 `samples/demo.bin` 由 `board_reply` 在 `field` 模式下对默认双向飞渡路线的 10 m/s 输入生成。若有意修改示例，重新生成并核对校验结果、两次飞渡与定位失效段。
+Linux 下无界面库测试还会通过成对的伪终端检查实际串口读写路径。内置 `samples/demo.bin` 由 `board_reply` 在 `field` 模式下对 `tracks/round_trip.json` 双向飞渡路线的 10 m/s 输入生成。若有意修改示例，重新生成并核对校验结果、两次飞渡与定位失效段。
 
 界面改动需检查常规尺寸和最小窗口，至少试跑插入、拖动、撤销、保存重载、切换模式、示例回放、筛选节点和动作、断开串口的流程。主机测试与上板验证在发布说明中分开记录。
 

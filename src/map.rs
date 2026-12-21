@@ -1,12 +1,13 @@
 use crate::{editor::Editor, review::Screen, theme::*};
 use eframe::egui::*;
-use fly_fight::sim::{Kind, Sample};
+use fly_fight::sim::{Crossing, Kind, Sample};
 
 #[derive(Default)]
 pub struct Map {
     center: Pos2,
     scale: f32,
     dragging: Option<usize>,
+    drag_offset: Vec2,
     recorded: bool,
     pub snap: bool,
     pub labels: bool,
@@ -65,8 +66,15 @@ impl Map {
                 }
             }
             if !field || !self.trace_only || bounds == Rect::NOTHING {
-                for n in &editor.track.nodes {
+                for (i, n) in editor.track.nodes.iter().enumerate() {
                     bounds.extend_with(pos2(n.x, n.y));
+                    if let Some([x, y]) = editor.route.cone(i) {
+                        bounds.extend_with(pos2(x, y));
+                    }
+                    if let Some(zone) = editor.route.crossing(i) {
+                        let [x, y] = zone.point(0.5, true);
+                        bounds.extend_with(pos2(x, y));
+                    }
                 }
             }
             self.center = bounds.center();
@@ -90,7 +98,16 @@ impl Map {
                 .nodes
                 .iter()
                 .enumerate()
-                .map(|(i, n)| (i, map.project(r, n.x, n.y).distance(pt)))
+                .map(|(i, n)| {
+                    let d = map.project(r, n.x, n.y).distance(pt);
+                    (
+                        i,
+                        editor
+                            .route
+                            .cone(i)
+                            .map_or(d, |[x, y]| d.min(map.project(r, x, y).distance(pt))),
+                    )
+                })
                 .filter(|&(_, d)| d < 16.)
                 .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(i, _)| i)
@@ -102,6 +119,14 @@ impl Map {
             self.dragging = ui
                 .input(|i| i.pointer.press_origin())
                 .and_then(|pt| hit(pt, self));
+            self.drag_offset = Vec2::ZERO;
+            if let Some(i) = self.dragging
+                && editor.route.cone(i).is_some()
+                && let Some(origin) = ui.input(|i| i.pointer.press_origin())
+            {
+                let n = editor.track.nodes[i];
+                self.drag_offset = pos2(n.x, n.y) - self.world(r, origin);
+            }
             self.recorded = false;
         }
         if let Some(pt) = pointer {
@@ -129,7 +154,10 @@ impl Map {
                     .filter(|&i| i < editor.track.nodes.len() && !running)
                 {
                     editor.selected = i;
-                    let pos = self.locate(r, pt);
+                    let pos = self.locate(
+                        r,
+                        pt + vec2(self.drag_offset.x, -self.drag_offset.y) * self.scale,
+                    );
                     let mut node = editor.track.nodes[i];
                     if [pos.x, pos.y] != [node.x, node.y] {
                         node.x = pos.x;
@@ -165,13 +193,21 @@ impl Map {
                 self.markers(&p, r, editor, over, Some(editor.selected));
             }
         }
-        if let (Some(kind), Some(pt)) = (editor.tool, self.cursor)
+        if let (Some(_), Some(pt)) = (editor.tool, self.cursor)
             && !running
         {
-            let q = self.project(r, pt.x, pt.y);
-            p.circle_filled(q, 14., PANEL);
-            p.circle_stroke(q, 14., Stroke::new(1.5, color(kind)));
-            symbol(&p, q, kind, 9.);
+            let mut last = None;
+            for node in editor.preview(pt.x, pt.y) {
+                let kind = node.kind;
+                let q = self.project(r, node.x, node.y);
+                if let Some(a) = last {
+                    line(&p, a, q, 2., MINT);
+                }
+                last = Some(q);
+                p.circle_filled(q, 14., PANEL);
+                p.circle_stroke(q, 14., Stroke::new(1.5, color(kind)));
+                symbol(&p, q, kind, 9.);
+            }
         }
         if field {
             let tint = if rx.stale { DIM } else { CYAN };
@@ -348,7 +384,7 @@ impl Map {
                 continue;
             }
             let begin = route.marks[i];
-            let end = (begin + node.length).min(route.marks[i + 1]);
+            let end = route.end(i);
             let c = color(node.kind);
             p.add(Shape::line(
                 segment(begin, end),
@@ -372,6 +408,62 @@ impl Map {
                     _ => {
                         for q in [here - side, here + side] {
                             line(p, q, q + dir * 4., 2., tint);
+                        }
+                    }
+                }
+            }
+        }
+        if route.is_race() {
+            for (i, node) in route.nodes().iter().enumerate() {
+                if let Some([x, y]) = route.cone(i) {
+                    let a = self.project(r, x, y);
+                    line(p, point(route.marks[i]), a, 1., ORANGE);
+                    p.circle_filled(a, 7., PANEL);
+                    symbol(p, a, Kind::Cone, 6.);
+                }
+                if let Some(zone) = route.crossing(i) {
+                    let map = |t, bypass| {
+                        let [x, y] = zone.point(t, bypass);
+                        self.project(r, x, y)
+                    };
+                    let alternate = node.kind == Kind::Glide;
+                    let alt = color(if alternate { Kind::Detour } else { Kind::Glide });
+                    for j in (0..24).step_by(2) {
+                        line(
+                            p,
+                            map(j as f32 / 24., alternate),
+                            map((j + 1) as f32 / 24., alternate),
+                            1.6,
+                            alt,
+                        );
+                    }
+                    let side = vec2(zone.forward[1], zone.forward[0])
+                        * (Crossing::HALF_WIDTH * self.scale).max(9.);
+                    for t in Crossing::STEPS {
+                        let q = map(t, false);
+                        line(p, q - side, q + side, 5., BG);
+                        for j in (0..8).step_by(2) {
+                            let a = q + side * (j as f32 / 4. - 1.);
+                            line(p, a, a + side * 0.25, 4., Color32::from_rgb(255, 202, 68));
+                        }
+                    }
+                }
+                if matches!(node.kind, Kind::Start | Kind::Finish) {
+                    let d = route.marks[i];
+                    let (s, c) = route.yaw(d).to_radians().sin_cos();
+                    let side = vec2(s, c);
+                    let dir = vec2(c, -s);
+                    for j in -5..5 {
+                        let a = point(d) + side * j as f32 * 4.;
+                        for k in 0..2 {
+                            let q = a + dir * (k as f32 * 4. - 2.);
+                            line(
+                                p,
+                                q,
+                                q + side * 4.,
+                                4.,
+                                if (j + k) % 2 == 0 { TEXT } else { BG },
+                            );
                         }
                     }
                 }
@@ -431,7 +523,18 @@ impl Map {
             let kind = e.track.nodes[i].kind;
             let c = color(kind);
             let selected = Some(i) == active;
-            let radius = if kind == Kind::Waypoint { 6. } else { 12. };
+            let cone = e.route.cone(i);
+            let radius = if cone.is_some() {
+                3.
+            } else if e.route.is_race()
+                && matches!(kind, Kind::Glide | Kind::Landing | Kind::Detour)
+            {
+                (self.scale * 1.5).clamp(6., 12.)
+            } else if kind == Kind::Waypoint {
+                6.
+            } else {
+                12.
+            };
             p.circle_filled(q, radius, PANEL);
             p.circle_stroke(q, radius, Stroke::new(1.5, c));
             if selected || Some(i) == over {
@@ -441,12 +544,15 @@ impl Map {
                     Stroke::new(1.8, if selected { MINT } else { TEXT }),
                 );
             }
-            symbol(p, q, kind, radius * 0.7);
+            if cone.is_none() {
+                symbol(p, q, kind, radius * 0.7);
+            }
+
             if !selected && Some(i) != over && (!self.labels || kind == Kind::Waypoint) {
                 continue;
             }
             let dir = if q.y < r.center().y { -1. } else { 1. };
-            let text = format!("{:02}  {}", i + 1, kind.label());
+            let text = format!("{:02}  {}", i + 1, e.route.label(i));
             let font = FontId::proportional(12.);
             let size = p.layout_no_wrap(text.clone(), font.clone(), TEXT).size() + vec2(13., 7.);
             for offset in [

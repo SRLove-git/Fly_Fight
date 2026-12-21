@@ -33,6 +33,8 @@ foreach ($file in $files) {
 foreach ($speed in 6,10) {
     & "$dir/replay.exe" "$dir/tracks/round_trip.json" "$dir/samples/replay-$speed.bin" $speed
     if ($LASTEXITCODE) { throw 'Cannot generate TC input' }
+    & "$dir/replay.exe" "$dir/tracks/competition.json" "$dir/samples/competition-$speed.bin" $speed
+    if ($LASTEXITCODE) { throw 'Cannot generate competition input' }
 }
 foreach ($mode in 'field','bench') {
     $name = if ($mode -eq 'field') { 'demo' } else { 'bench' }
