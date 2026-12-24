@@ -19,7 +19,7 @@ const MAX_FILE: u64 = 96 * 1024 * 1024;
 const MAX_VERTICES: usize = 1_000_000;
 const MAX_INDICES: usize = 3_000_000;
 const MAX_PIXELS: usize = 24 * 1024 * 1024;
-pub const R1: &[u8] = include_bytes!("../../models/r1.glb");
+const R_PHOTO: &[u8] = include_bytes!("../../models/R_photo.glb");
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -130,7 +130,7 @@ pub struct Model {
 
 impl Model {
     pub fn builtin() -> Self {
-        Self::from_glb(R1, "逐飞 · 极速越野 R1 近似").expect("invalid bundled R1")
+        Self::from_glb(R_PHOTO, "R_photo · 极速越野").expect("invalid bundled R_photo")
     }
     pub fn load(path: &Path, blender: Option<&Path>) -> Result<Self, String> {
         Self::load_cancelable(path, blender, &AtomicBool::new(false))
@@ -507,17 +507,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn r1_geometry_matches_wheel_and_camera_mounts() {
+    fn r_photo_geometry_matches_wheel_and_camera_mounts() {
         let info = Model::builtin().info;
         let a = Alignment::default();
         let size = info.dimensions(a);
-        assert!(info.triangles > 10000 && info.has_kit);
+        assert!(info.triangles > 300_000 && info.has_kit);
         assert_eq!(info.wheel_count, 4);
-        assert!((size.x - 0.375).abs() < 0.001);
+        assert!(size.abs_diff_eq(Vec3::new(0.375, 0.2108, 0.229), 0.0002));
+        for (i, p) in info.wheels.unwrap().iter().enumerate() {
+            assert!((p.z - 0.036).abs() < 0.0001);
+            assert_eq!(p.x > 0., i < 2);
+            assert_eq!(p.y > 0., i % 2 == 0);
+        }
         let [base, track] = info.axles(a).unwrap();
         assert!((base - 0.220).abs() < 0.002 && (track - 0.178).abs() < 0.002);
         let cam = info.mount(a).unwrap();
-        assert!((cam.height - 0.146).abs() < 0.002 && (cam.forward - 0.162).abs() < 0.002);
+        assert!((cam.height - 0.218).abs() < 0.0001 && (cam.forward - 0.1355).abs() < 0.0001);
+        let mount = Mount::default();
+        assert!(
+            (mount.height - cam.height).abs() < 0.0001
+                && (mount.forward - cam.forward).abs() < 0.0001
+        );
+        assert!(cam.left.abs() < 0.0001);
         assert!((cam.down_deg - 12.).abs() < 0.02 && (cam.horizontal_fov - 90.).abs() < 0.02);
         assert!(cam.yaw_deg.abs() < 0.02 && cam.roll_deg.abs() < 0.02);
     }
@@ -607,16 +618,20 @@ mod tests {
     }
     #[test]
     fn invalid_or_truncated_glb_is_rejected() {
-        for n in [0, 1, 4, 15, 50, 4096, R1.len() / 2, R1.len() - 1] {
-            assert!(Model::from_glb(&R1[..n], "broken").is_err());
+        for n in [0, 1, 4, 15, 50, 4096, R_PHOTO.len() / 2, R_PHOTO.len() - 1] {
+            assert!(Model::from_glb(&R_PHOTO[..n], "broken").is_err());
         }
     }
     #[test]
     #[ignore = "requires Blender"]
     fn blender_round_trip() {
-        let imported = Model::load(Path::new("models/r1.blend"), None).unwrap();
+        let imported = Model::load(Path::new("models/R_photo.blend"), None).unwrap();
         let bundled = Model::builtin();
         assert_eq!(imported.info.triangles, bundled.info.triangles);
+        assert_eq!(imported.info.wheels, bundled.info.wheels);
+        let legacy = Model::load(Path::new("models/r1.blend"), None).unwrap();
+        assert_eq!(legacy.info.wheel_count, 4);
+        assert!((legacy.info.mount(Alignment::default()).unwrap().height - 0.146).abs() < 0.002);
         assert_eq!(
             imported.info.mount(Alignment::default()),
             bundled.info.mount(Alignment::default())

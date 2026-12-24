@@ -161,7 +161,7 @@ impl SceneUi {
                 {
                     self.start_import(path, ui.ctx());
                 }
-                if button(ui, "恢复 R1", w, false).clicked() {
+                if button(ui, "恢复默认", w, false).clicked() {
                     self.install(Ok(Model::builtin()), true);
                 }
             });
@@ -236,7 +236,7 @@ impl SceneUi {
             ui.checkbox(&mut a.show_kit, "显示电控板与镜头支架");
         }
         if self.builtin {
-            ui.label(small("参考公开 R 车模的可调近似版，尺寸待实测。"));
+            ui.label(small("R_photo 模型尺寸，镜头视场与下俯角待标定。"));
         }
         if *a != prev
             && (info.mount(prev) == Some(self.profile.camera.mount)

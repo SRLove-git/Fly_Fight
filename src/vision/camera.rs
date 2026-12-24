@@ -79,9 +79,9 @@ pub struct Mount {
 impl Default for Mount {
     fn default() -> Self {
         Self {
-            forward: 0.1621,
+            forward: 0.1355,
             left: 0.,
-            height: 0.1463,
+            height: 0.218,
             yaw_deg: 0.,
             down_deg: 12.,
             roll_deg: 0.,

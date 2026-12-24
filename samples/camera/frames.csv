@@ -1,2 +1,2 @@
 file,time_ms,node_index,kind,phase,distance_m,x_m,y_m,z_m,speed_mps,yaw_deg,pitch_deg,roll_deg,yaw_rate_dps,eye_x_m,eye_y_m,eye_z_m,dir_x,dir_y,dir_z,up_x,up_y,up_z
-frame_000000_8320ms.raw,8320,4,Glide,Glide,64.46918,66.46918,4,0.24498099,10,0,0.07064072,-0,0,66.631096,4,0.39148074,0.9784033,0,-0.20670557,0.20670557,0,0.9784033
+frame_000000_8320ms.raw,8320,4,Glide,Glide,64.46918,66.46918,4,0.24498099,10,0,0.07064072,-0,0,66.60441,4,0.46314788,0.9784033,0,-0.20670557,0.20670557,0,0.9784033

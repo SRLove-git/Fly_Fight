@@ -21,18 +21,18 @@
 
 跟车和全景也支持鼠标旋转、平移和缩放。外部视角的操作不改变虚拟相机。发出 **复位** 后车辆回起点，**重置视角** 只恢复观察位置。离线节点定位需要非零车速，最多重算 30 分钟。它按当前速度和 GPS 设置重算整段，不复现之前手动改变目标速度的过程。连接期间禁用节点跳转，避免打断板端的时间序列。
 
-## R1 可调近似车模
+## 默认车模 R_photo
 
-这是按公开资料自行建模的测试车。外观参考[逐飞产品页](https://www.seekfree.cn/products)中的 [R 车模图片](https://www.seekfree.cn/assets/R%E8%BD%A6%E6%A8%A1-RetcP2Mq.png)，初值参考[博思发布的 R 型极速越野车规格](https://www.bds-tech.com/news/165.html)中“04 R 型模型车”一节。暂时没有独立的 R1 工程图或本车实测数据。悬架、底板、尾翼、控制板、线束与支架按示意重建，实际改装件和外廓会有差异。
+[原始 Blender 工程](../models/R_photo.blend) 与 [仿真 GLB](../models/R_photo.glb) 随项目发布。桌面仿真、实机回放与离线采集均内置 GLB，可直接使用。几何尺寸来自模型，未做实车测量。原版近似模型仍可通过 **导入车模** 打开 [r1.glb](../models/r1.glb)。
 
 | 项目 | 初值 | 调整方法 |
 | --- | --- | --- |
 | 标称车长 | 375 mm | 整车等比缩放。归一化按原始模型包围盒计算 |
 | 轴距 / 轮距 | 220 / 178 mm | 调整前后轴和左右轮中心的位置，分别允许相对缩放后基准 ±40 / ±35 mm |
-| 轮胎 | 直径约 72 mm，前宽 25 mm、后宽 30 mm | 通过 [Blender 工程](../models/r1.blend) 或 [生成脚本](../models/build_r1.py) 修改 |
+| 轮胎 | 直径约 72 mm，前宽 25 mm、后宽 30 mm | 通过 [Blender 工程](../models/R_photo.blend) 修改 |
 | 车底偏移 | 0 mm | 对齐车轮最低点，可在视觉上修正悬空或下沉 |
 | 电控板和支架 | 显示 | **显示电控板与镜头支架** 控制套件网格可见性 |
-| 镜头 | 前移约 162 mm，高约 146 mm，向下 12°，水平视场 90° | 都是联调初值，可单独调整。镜头参数不会重建支架网格 |
+| 镜头 | 前移约 135.5 mm，高约 218 mm，向下 12°，水平视场 90° | 位置取自镜头前端，下俯角和水平视场是仿真初值。镜头参数不会重建支架网格 |
 
 ![内置车模的环视视角](r1.png)
 
@@ -41,7 +41,7 @@
 ## 从 Blender 导入
 
 - 自带模型已经嵌入可执行文件。无须安装 Blender 就能运行或导入打包好的二进制 glTF (`.glb`)。
-- 点击 **场景设置 → 车模与赛道 → 导入车模**，选择可信的 `.blend` 或 `.glb`。导入在线程中执行，可以取消。失败保留原车模。**恢复 R1** 重新安装内置几何和镜头。
+- 点击 **场景设置 → 车模与赛道 → 导入车模**，选择可信的 `.blend` 或 `.glb`。导入在线程中执行，可以取消。失败保留原车模。**恢复默认** 重新安装内置几何和镜头。
 - 直接打开 `.blend` 需要本机 Blender。可以展开 **Blender 路径与导入说明 → 选择程序**，或用环境变量 `BLENDER_EXE` 指定绝对路径。程序也检查 PATH 和常见安装目录。已在 Windows 上以 Blender 5.3.1 验证过随附工程。
 - 先在 Blender 中另存一份，隐藏非车体网格，应用所需修改器，确认可见模型朝 +X、Z 向上、单位为米。导入后可切换车头方向并输入标称车长。若工程朝向或单位有误，先修正，再点 **摄像头 → 读取模型镜头**。
 - 手动转换时选 **File → Export → glTF 2.0**，输出 **glTF Binary (.glb)**，启用 +Y Up、相机和材质。贴图用内嵌 PNG 或 JPEG。导入器会恢复 Blender Z 向上坐标。参阅 [Blender glTF 文档](https://docs.blender.org/manual/en/3.6/addons/import_export/scene_gltf2.html)。
@@ -59,11 +59,18 @@
 
 仅加载可信工程。直接打开 Blender 文件会启动本机 Blender，使用工厂设置、后台、离线和禁用脚本自动执行选项，运行仓库中的[导出脚本](../src/vision/export_blend.py)。导出到临时目录，等待上限 180 秒。这些选项不能隔离不可信工程。直接读 GLB 时不会追踪外部 URI。详见 [Blender 命令行选项](https://docs.blender.org/manual/en/5.0/advanced/command_line/arguments.html)。
 
-需要从脚本重新生成随附模型时，在仓库根目录运行下面的命令。它会覆盖 `models/r1.blend` 和 `models/r1.glb`，请先保留自己的修改。
+### 从 R_photo 工程更新默认模型
+
+原始工程为毫米制，使用 Blender 5.3.1 验证。导入时，脚本按集合结构识别该车模，换算为米，排除 `12 Studio` 的灯光、地面和拍摄相机。每个车轮集合以 `Tyre ` 开头的轮胎对象为中心合并。电控、摄像头和线束合为可隐藏的组件。镜头初始位置取自 `10 Camera` 下的 `Optics.003`。调整几何时保留上述集合和对象名称。其他布局的模型仍走通用 GLB 导出流程。
+
+修改工程后可直接导入检查。要刷新编译进程序的模型，在仓库根目录执行以下命令。导出仅更新 GLB，保留原始工程。
 
 ```sh
-blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python models/build_r1.py
+blender --background --factory-startup --disable-autoexec --offline-mode --python-exit-code 1 --python src/vision/export_blend.py -- models/R_photo.blend models/R_photo.glb
+cargo build --release --locked --bin fly-fight --example capture
 ```
+
+如果改动了车长或镜头位置，也请同步检查 `Alignment`、`Mount` 的默认值与灰度模板。旧版 [build_r1.py](../models/build_r1.py) 专用于旧版近似模型。
 
 ## 相机参数
 

@@ -12,12 +12,14 @@
 
 1. 保持默认赛道和 10 m/s 目标速度，点 **3D → 开始仿真**，用空格暂停。串口未连接时，可直接点击左侧 **05 滑翔区** 到达入口，单步前进 10 ms。
 2. 点击 **跟车、环视、全景、车载** 切换观察方式。拖动外部视角可旋转和平移。按 **2D** 返回编辑器，改完路线再切回 3D。
-3. 在 **场景设置 → 车模与赛道** 调整 R1 近似车模，或导入自己的 `.glb`、`.blend`。内置车模和 GLB 无需安装 Blender。直接转换可信的 `.blend` 需本机 Blender。
+3. 在 **场景设置 → 车模与赛道** 调整 R_photo 车模，或导入自己的 `.glb`、`.blend`。内置车模和 GLB 无需安装 Blender。直接转换可信的 `.blend` 需本机 Blender。
 4. 在 **场景设置 → 摄像头** 调整安装位和视场，切换彩色、灰度或二值化。点击车载图像取样，或导出 PNG、RAW 和 C 数组。可读取 [188×120 灰度预设](templates/camera-gray.json)。批量导出用 `capture.exe`。
 
 ![飞渡段的摄像头模拟与跟车小窗](docs/camera.png)
 
-默认车模根据[逐飞产品页](https://www.seekfree.cn/products)的公开外观和[公开 R 型尺寸](https://www.bds-tech.com/news/165.html)独立制作。车长 375 mm、轴距 220 mm、轮距 178 mm 为建模初值。R1 实车尺寸、摄像头位置和动态参数待标定。可直接修改 [Blender 工程](models/r1.blend)，也可使用 [GLB 模型](models/r1.glb)。
+默认车模来自项目提供的 [R_photo.blend](models/R_photo.blend)。打开 **3D → 环视** 查看轮组、尾翼、悬架、线束和电控板。仿真器已内嵌 [R_photo.glb](models/R_photo.glb)，标称车长 375 mm，轴距 220 mm，轮距 178 mm，车载镜头高 218 mm。镜头下俯角和视场为可调初值，需按实车标定。旧版近似车模保留在 [r1.glb](models/r1.glb)。
+
+![内置 R_photo 车模与电控组件](docs/r1.png)
 
 ## 不接开发板查看一次起飞决策
 
